@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Trip Saver</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+body { font-family: Arial; background:#111; color:white; padding:15px; }
+h2 { text-align:center; }
+
+input {
+  width:100%;
+  padding:12px;
+  margin:5px 0;
+  border-radius:10px;
+  border:none;
+  font-size:16px;
+}
+
+.card {
+  background:#1e1e1e;
+  padding:15px;
+  margin:10px 0;
+  border-radius:15px;
+}
+
+button {
+  padding:10px;
+  border:none;
+  border-radius:10px;
+  margin:5px 5px 5px 0;
+  font-size:14px;
+}
+
+.blue { background:#2196f3; color:white; }
+.yellow { background:#ff9800; color:white; }
+.green { background:#4caf50; color:white; }
+.purple { background:#9c27b0; color:white; }
+.red { background:#f44336; color:white; }
+
+.total { font-size:20px; font-weight:bold; }
+.estimate { color:lightgreen; }
+
+.top-btns {
+  display:flex;
+  gap:10px;
+  margin:10px 0;
+}
+
+/* MODAL */
+.modal {
+  position:fixed;
+  top:0; left:0;
+  width:100%; height:100%;
+  background:rgba(0,0,0,0.8);
+  display:none;
+  justify-content:center;
+  align-items:center;
+}
+
+.modal-content {
+  background:#222;
+  padding:20px;
+  border-radius:15px;
+  width:90%;
+  max-height:80%;
+  overflow:auto;
+}
+</style>
+</head>
+
+<body>
+
+<h2>Mumbai Trip Saver</h2>
+
+<label>Daily Amount</label>
+<input type="number" id="amount" value="20">
+
+<div class="top-btns">
+  <button class="green" onclick="openHistory()">History</button>
+  <button onclick="backup()">Backup</button>
+  <button onclick="restore()">Restore</button>
+</div>
+
+<div id="list"></div>
+
+<h3>Extra</h3>
+<input type="number" id="extra">
+<button class="green" onclick="addExtraAll()">Add Extra All</button>
+
+<h3>Group Extra</h3>
+<input type="number" id="groupExtraInput">
+<button class="purple" onclick="addGroupExtra()">Add Group Extra</button>
+
+<button class="red" onclick="resetAll()">Reset</button>
+
+<div class="total">Total: ₹<span id="total">0</span></div>
+<div class="estimate">Estimate: ₹<span id="estimate">0</span></div>
+
+<canvas id="chart"></canvas>
+
+<!-- HISTORY MODAL -->
+<div class="modal" id="historyModal">
+  <div class="modal-content">
+    <h3>History</h3>
+    <div id="history"></div>
+    <button onclick="closeHistory()">Close</button>
+  </div>
+</div>
+
+<script>
+let friends = [
+  {name:"Munib",paid:0},
+  {name:"Nadim",paid:0},
+  {name:"Ruhan",paid:0},
+  {name:"Saeid",paid:0},
+  {name:"Sahil",paid:0}
+];
+
+let groupExtra = 0;
+let history = [];
+
+// DATE
+function getDate(){
+  return new Date().toLocaleDateString();
+}
+
+// RENDER UI
+function render(){
+  let html="";
+  friends.forEach((f,i)=>{
+    html+=`
+    <div class="card">
+      <b>${f.name}</b>: ₹${f.paid}<br>
+      <button class="blue" onclick="add(${i})">+₹${document.getElementById("amount").value}</button>
+      <button class="yellow" onclick="addExtraOne(${i})">+Extra</button>
+    </div>`;
+  });
+
+  document.getElementById("list").innerHTML=html;
+
+  let totalMembers = friends.reduce((s,f)=>s+f.paid,0);
+  let total = totalMembers + groupExtra;
+  document.getElementById("total").innerText = total;
+
+  let amt = Number(document.getElementById("amount").value);
+  let estimate = total + (amt * friends.length * 197);
+  document.getElementById("estimate").innerText = estimate;
+
+  drawChart();
+  save();
+}
+
+// ACTIONS
+function add(i){
+  let amt = Number(document.getElementById("amount").value);
+  friends[i].paid += amt;
+  history.push({text:`${getDate()} - ${friends[i].name} +₹${amt}`});
+  render();
+}
+
+function addExtraOne(i){
+  let extraVal = Number(document.getElementById("extra").value);
+  if(!extraVal) return;
+  friends[i].paid += extraVal;
+  history.push({text:`${getDate()} - ${friends[i].name} extra ₹${extraVal}`});
+  render();
+}
+
+function addExtraAll(){
+  let extraVal = Number(document.getElementById("extra").value);
+  if(!extraVal) return;
+  friends = friends.map(f => ({...f, paid:f.paid + extraVal}));
+  history.push({text:`${getDate()} - All +₹${extraVal}`});
+  render();
+}
+
+function addGroupExtra(){
+  let val = Number(document.getElementById("groupExtraInput").value);
+  if(!val) return;
+  groupExtra += val;
+  history.push({text:`${getDate()} - Group +₹${val}`});
+  render();
+}
+
+function resetAll(){
+  if(confirm("Reset all data?")){
+    friends.forEach(f=>f.paid=0);
+    groupExtra=0;
+    history=[];
+    render();
+  }
+}
+
+// HISTORY UI
+function openHistory(){
+  document.getElementById("historyModal").style.display="flex";
+  renderHistory();
+}
+
+function closeHistory(){
+  document.getElementById("historyModal").style.display="none";
+}
+
+function renderHistory(){
+  document.getElementById("history").innerHTML =
+    history.map((h,i)=>`
+      <div>
+        ${h.text}
+        <button class="red" onclick="deleteEntry(${i})">Delete</button>
+      </div>
+    `).join("");
+}
+
+function deleteEntry(i){
+  history.splice(i,1);
+  renderHistory();
+  save();
+}
+
+// STORAGE
+function save(){
+  localStorage.setItem("data",JSON.stringify({friends,groupExtra,history}));
+}
+
+function load(){
+  let d = localStorage.getItem("data");
+  if(d){
+    let p = JSON.parse(d);
+    friends = p.friends || friends;
+    groupExtra = p.groupExtra || 0;
+    history = p.history || [];
+  }
+}
+
+// CLEAN BACKUP
+function backup(){
+  let totalMembers = friends.reduce((s,f)=>s+f.paid,0);
+  let total = totalMembers + groupExtra;
+
+  let text = "Mumbai Trip Saver Backup\n\n";
+
+  friends.forEach(f=>{
+    text += `${f.name}: ₹${f.paid}\n`;
+  });
+
+  text += `\nGroup Extra: ₹${groupExtra}\n`;
+  text += `\nTotal: ₹${total}`;
+
+  navigator.clipboard.writeText(text);
+  alert("Clean backup copied!");
+}
+
+// SMART RESTORE
+function restore(){
+  let input = prompt("Paste backup:");
+  if(!input) return;
+
+  try {
+    let lines = input.split("\n");
+
+    friends.forEach((f,i)=>{
+      let line = lines.find(l => l.includes(f.name));
+      if(line){
+        friends[i].paid = Number(line.split("₹")[1]);
+      }
+    });
+
+    let groupLine = lines.find(l => l.includes("Group Extra"));
+    if(groupLine){
+      groupExtra = Number(groupLine.split("₹")[1]);
+    }
+
+    render();
+    alert("Restored!");
+  } catch {
+    alert("Invalid backup!");
+  }
+}
+
+// GRAPH
+function drawChart(){
+  if(window.chart) window.chart.destroy();
+
+  window.chart = new Chart(document.getElementById("chart"),{
+    type:"bar",
+    data:{
+      labels:friends.map(f=>f.name),
+      datasets:[{
+        label:"Savings",
+        data:friends.map(f=>f.paid)
+      }]
+    }
+  });
+}
+
+load();
+render();
+</script>
+
+</body>
+</html>
